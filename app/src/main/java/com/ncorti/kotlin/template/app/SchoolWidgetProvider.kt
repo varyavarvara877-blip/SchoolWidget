@@ -3,7 +3,6 @@ package com.ncorti.kotlin.template.app
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
-import android.widget.RemoteViews
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -42,6 +41,7 @@ class SchoolWidgetProvider : AppWidgetProvider() {
             var nextSubj = "—"
             var nextTime = ""
             var foundActive = false
+            var activeEvent: JSONObject? = null
 
             if (statusMode != "normal") {
                 currSubj = when (statusMode) {
@@ -109,16 +109,17 @@ class SchoolWidgetProvider : AppWidgetProvider() {
                 todayEvents.sortBy { parseTime(it.optString("start", "00:00")) }
 
                 for (ev in todayEvents) {
-                    val type = ev.optString("type", "vocal")
-                    val title = ev.optString("title", "Событие")
                     val start = parseTime(ev.optString("start", "00:00"))
                     val end = parseTime(ev.optString("end", "23:59"))
+                    if (start < 0 || nowMinutes > end + 45) continue
+                    activeEvent = ev
+                    val type = ev.optString("type", "vocal")
+                    val title = ev.optString("title", "Событие")
                     val travelMin = ev.optString("travel_min", "15").toIntOrNull() ?: 15
                     val transport = ev.optString("transport", "bus")
                     val bus = ev.optString("bus_to", "т55")
                     val times = ev.optString("bus_times", "")
                     val place = ev.optString("place", "")
-                    if (start < 0 || nowMinutes > end + 45) continue
 
                     currSubj = title
                     currTime = "${formatTime(start)} — ${formatTime(end)}"
@@ -131,51 +132,49 @@ class SchoolWidgetProvider : AppWidgetProvider() {
                         nextSubj = if (place.isNotEmpty()) place else "В пути $travelMin мин"
                         nextTime = "Выход в ${formatTime(leaveTime)}"
                     } else if (nowMinutes < start) {
-                        val remTravel = start - nowMinutes
+                        val rem = start - nowMinutes
                         statusLabel = "ТЫ В ПУТИ"
-                        timeLeft = if (transport == "walk") "Осталось идти $remTravel мин" else "Ехать осталось $remTravel мин"
-                        val nb = findNextBus(times, nowMinutes)
-                        rightNow = if (transport == "bus" && nb >= 0) "$bus через $nb мин" else "В пути: $remTravel мин"
-                        nextSubj = if (place.isNotEmpty()) place else "Начало в ${formatTime(start)}"
-                        nextTime = if (transport == "bus") "Сядьте на $bus" else "Идём пешком"
+                        timeLeft = if (transport == "walk") "Осталось идти $rem мин" else "Ехать осталось $rem мин"
+                        rightNow = if (transport == "walk") "Пешком $rem мин" else "Сядьте на $bus"
+                        nextSubj = if (place.isNotEmpty()) place else "Начало ${formatTime(start)}"
+                        nextTime = if (times.isNotEmpty()) "Рейсы: $times" else ""
                     } else if (nowMinutes <= end) {
                         statusLabel = "ИДЁТ СЕЙЧАС"
                         timeLeft = "ОСТАЛОСЬ ${end - nowMinutes} мин"
                         rightNow = if (place.isNotEmpty()) place else title
                         val bal = prefs.getString("card_balance", "") ?: ""
-                        nextSubj = if (type == "meeting" && bal.isNotEmpty()) "Карта: $bal" else "Домой на: $bus"
-                        nextTime = "Конец в ${formatTime(end)}"
+                        nextSubj = if (type == "meeting" && bal.isNotEmpty()) "Карта: $bal" else "Конец ${formatTime(end)}"
+                        nextTime = ""
                     } else {
                         statusLabel = "ЗАНЯТИЕ ОКОНЧЕНО"
                         timeLeft = "Пора домой"
                         rightNow = if (transport == "bus") "Домой на: $bus" else "Пешком домой"
-                        val nh = findNextBus(times, nowMinutes)
-                        nextSubj = if (nh >= 0) "Приедет через $nh мин" else "Путь $travelMin мин"
+                        nextSubj = "Путь $travelMin мин"
                         nextTime = if (times.isNotEmpty()) "Рейсы: $times" else ""
                     }
                     break
                 }
             }
 
-            for (id in appWidgetIds) {
-                val v = RemoteViews(context.packageName, R.layout.school_widget)
-                v.setTextViewText(R.id.tv_status_label, statusLabel)
-                v.setTextViewText(R.id.tv_current_subject, currSubj)
-                v.setTextViewText(R.id.tv_current_time, currTime)
-                v.setTextViewText(R.id.tv_time_left, timeLeft)
-                v.setTextViewText(R.id.tv_right_now, rightNow)
-                v.setTextViewText(R.id.tv_next_subject, nextSubj)
-                v.setTextViewText(R.id.tv_next_time, nextTime)
-                appWidgetManager.updateAppWidget(id, v)
-            }
-        }
+            RouteMapHelper.renderWidgetViews(
+                context, appWidgetManager, appWidgetIds,
+                statusLabel, currSubj, currTime, timeLeft, rightNow, nextSubj, nextTime, null
+            )
 
-        private fun findNextBus(timesStr: String, nowMin: Int): Int {
-            if (timesStr.isBlank()) return -1
-            return timesStr.split(",").mapNotNull {
-                val t = parseTime(it.trim())
-                if (t >= nowMin) t - nowMin else null
-            }.minOrNull() ?: -1
+            val ev = activeEvent
+            if (ev != null) {
+                val place = ev.optString("place", "")
+                val isWalk = ev.optString("transport", "bus") == "walk"
+                if (place.isNotEmpty()) {
+                    RouteMapHelper.fetchRouteAndMap(context, place, isWalk) { mins, bmp ->
+                        val gpsLeft = if (mins > 0 && statusLabel == "ТЫ В ПУТИ") "По GPS: осталось $mins мин" else timeLeft
+                        RouteMapHelper.renderWidgetViews(
+                            context, appWidgetManager, appWidgetIds,
+                            statusLabel, currSubj, currTime, gpsLeft, rightNow, nextSubj, nextTime, bmp
+                        )
+                    }
+                }
+            }
         }
 
         private fun parseTime(str: String): Int {
