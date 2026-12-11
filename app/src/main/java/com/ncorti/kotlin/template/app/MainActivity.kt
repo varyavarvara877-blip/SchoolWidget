@@ -30,10 +30,10 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
-            }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
         }
 
         val prefs = getSharedPreferences("school_prefs", Context.MODE_PRIVATE)
@@ -53,15 +53,12 @@ class MainActivity : Activity() {
 
         fun refreshModes() {
             val cur = prefs.getString("school_status", "normal") ?: "normal"
-            modeBtns.forEach { (k, b) ->
-                b.background = box(if (k == cur) "#10B981" else "#1A1D24")
-            }
+            modeBtns.forEach { (k, b) -> b.background = box(if (k == cur) "#10B981" else "#1A1D24") }
         }
-
         modes.forEach { (k, title) ->
             val b = Button(this).apply {
                 text = title; textSize = 11f; isAllCaps = false; setTextColor(Color.WHITE)
-                layoutParams = LinearLayout.LayoutParams(0, 86, 1f).apply { setMargins(3, 0, 3, 12) }
+                layoutParams = LinearLayout.LayoutParams(0, 84, 1f).apply { setMargins(3, 0, 3, 10) }
                 setOnClickListener {
                     val today = SimpleDateFormat("dd.MM", Locale.getDefault()).format(Date())
                     prefs.edit().putString("school_status", k).putString("skip_date", today).apply()
@@ -69,8 +66,7 @@ class MainActivity : Activity() {
                     Toast.makeText(this@MainActivity, "Режим: $title", Toast.LENGTH_SHORT).show()
                 }
             }
-            modeBtns[k] = b
-            statusRow.addView(b)
+            modeBtns[k] = b; statusRow.addView(b)
         }
         refreshModes()
 
@@ -107,7 +103,7 @@ class MainActivity : Activity() {
         days.forEachIndexed { idx, d ->
             dRow.addView(Button(this).apply {
                 text = d; isAllCaps = false; setTextColor(Color.WHITE); background = box("#1A1D24")
-                layoutParams = LinearLayout.LayoutParams(0, 86, 1f).apply { setMargins(3, 0, 3, 10) }
+                layoutParams = LinearLayout.LayoutParams(0, 84, 1f).apply { setMargins(3, 0, 3, 10) }
                 setOnClickListener { selDay = idx; drawLessons() }
             })
         }
@@ -121,7 +117,7 @@ class MainActivity : Activity() {
         val etSt = inp("Начало (08:30)")
         val etEn = inp("Конец (09:15)")
         val bAdd = Button(this).apply {
-            text = "+ Добавить урок (и пуш за 2 мин)"; isAllCaps = false; setTextColor(Color.WHITE); background = box("#3B82F6")
+            text = "+ Добавить урок"; isAllCaps = false; setTextColor(Color.WHITE); background = box("#3B82F6")
             setOnClickListener {
                 val name = etSubj.text.toString().trim()
                 val st = etSt.text.toString().trim()
@@ -129,26 +125,37 @@ class MainActivity : Activity() {
                 val arr = try { JSONArray(prefs.getString("lessons_day_$selDay", "[]")) } catch (_: Exception) { JSONArray() }
                 arr.put(JSONObject().apply { put("name", name); put("start", st); put("end", en) })
                 prefs.edit().putString("lessons_day_$selDay", arr.toString()).apply()
-                ReminderReceiver.schedule2MinBefore(this@MainActivity, name, st, true)
+                ReminderReceiver.schedule2MinBefore(this@MainActivity, name, st, selDay, true, "")
                 etSubj.setText(""); sync(); drawLessons()
             }
         }
 
+        val backupRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; weightSum = 2f }
+        backupRow.addView(Button(this).apply {
+            text = "📋 Скопировать всё"; textSize = 11f; isAllCaps = false; setTextColor(Color.WHITE); background = box("#374151")
+            layoutParams = LinearLayout.LayoutParams(0, 76, 1f).apply { setMargins(0, 8, 4, 4) }
+            setOnClickListener { BackupHelper.copyAll(this@MainActivity) }
+        })
+        backupRow.addView(Button(this).apply {
+            text = "📥 Вставить из буфера"; textSize = 11f; isAllCaps = false; setTextColor(Color.WHITE); background = box("#374151")
+            layoutParams = LinearLayout.LayoutParams(0, 76, 1f).apply { setMargins(4, 8, 0, 4) }
+            setOnClickListener { BackupHelper.pasteAll(this@MainActivity) { sync(); drawLessons() } }
+        })
+
         val sc = ScrollView(this).apply { addView(listBox) }
-        listOf(statusRow, dRow, etSubj, etSt, etEn, bAdd, sc).forEach { pLessons.addView(it) }
+        listOf(statusRow, dRow, etSubj, etSt, etEn, bAdd, backupRow, sc).forEach { pLessons.addView(it) }
 
         val nav = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; weightSum = 2f }
-        val bL = Button(this).apply {
+        nav.addView(Button(this).apply {
             text = "📚 Уроки"; isAllCaps = false; setTextColor(Color.WHITE); background = box("#3B82F6")
             layoutParams = LinearLayout.LayoutParams(0, 96, 1f).apply { setMargins(0, 8, 4, 0) }
             setOnClickListener { pLessons.visibility = View.VISIBLE; pPlans.visibility = View.GONE }
-        }
-        val bP = Button(this).apply {
+        })
+        nav.addView(Button(this).apply {
             text = "✨ Планы"; isAllCaps = false; setTextColor(Color.WHITE); background = box("#8B5CF6")
             layoutParams = LinearLayout.LayoutParams(0, 96, 1f).apply { setMargins(4, 8, 0, 0) }
             setOnClickListener { pLessons.visibility = View.GONE; pPlans.visibility = View.VISIBLE }
-        }
-        nav.addView(bL); nav.addView(bP)
+        })
         root.addView(boxArea); root.addView(nav)
         setContentView(root)
         pPlans.visibility = View.GONE
@@ -159,17 +166,17 @@ class MainActivity : Activity() {
         val m = AppWidgetManager.getInstance(this)
         val ids = m.getAppWidgetIds(ComponentName(this, SchoolWidgetProvider::class.java))
         SchoolWidgetProvider.updateAllWidgets(this, m, ids)
-
         val prefs = getSharedPreferences("school_prefs", Context.MODE_PRIVATE)
         try {
             val arr = JSONArray(prefs.getString("custom_events", "[]"))
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
-                ReminderReceiver.schedule2MinBefore(
-                    this, o.optString("title"), o.optString("start"), false, o.optString("place", "")
-                )
+                o.optString("days", "").split(",").mapNotNull { it.toIntOrNull() }.forEach { dIdx ->
+                    ReminderReceiver.schedule2MinBefore(
+                        this, o.optString("title"), o.optString("start"), dIdx, false, o.optString("place", "")
+                    )
+                }
             }
         } catch (_: Exception) {}
     }
 }
-
