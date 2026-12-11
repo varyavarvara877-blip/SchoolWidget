@@ -42,8 +42,8 @@ object WizardHelper {
         }
         val btnNext = Button(context).apply {
             text = "Продолжить →"; isAllCaps = false; textSize = 16f; typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE); background = box("#8B5CF6")
-            layoutParams = LinearLayout.LayoutParams(-1, 110)
+            setTextColor(Color.WHITE); background = box("#8B5CF6"); setPadding(16, 24, 16, 24)
+            layoutParams = LinearLayout.LayoutParams(-1, -2)
         }
         root.addView(header); root.addView(body); root.addView(btnNext)
 
@@ -56,15 +56,34 @@ object WizardHelper {
         val etTitle = inp("Например: Вокал / Театралка / Встреча")
         val etStart = inp("Начало (16:00)")
         val etEnd = inp("Конец (17:30)")
-        val etPlace = inp("Адрес или зал (Актовый зал / Студия)")
-        val etTravel = inp("Сколько минут в пути (15)")
+        val etPlace = inp("Адрес (например: 9-я Парковая 45 или Актовый зал)")
+        val etTravel = inp("Примерно минут в пути (15)")
         val etBus = inp("Автобусы (например: т55, 230)")
         val etTimes = inp("Время прибытия автобуса (15:35, 15:50, 17:40)")
+
+        fun saveAndClose() {
+            val obj = JSONObject().apply {
+                put("type", wType); put("title", etTitle.text.toString().ifEmpty { "Событие" })
+                put("start", etStart.text.toString().ifEmpty { "16:00" })
+                put("end", etEnd.text.toString().ifEmpty { "17:30" })
+                put("days", wRepeat.joinToString(",")); put("date", wDate)
+                put("place", etPlace.text.toString().ifEmpty { "Студия" })
+                put("travel_min", etTravel.text.toString().ifEmpty { "15" })
+                put("transport", wTrans)
+                put("bus_to", if (wTrans == "walk") "" else etBus.text.toString().ifEmpty { "т55" })
+                put("bus_times", if (wTrans == "walk") "" else etTimes.text.toString())
+            }
+            val arr = try { JSONArray(prefs.getString("custom_events", "[]")) } catch (_: Exception) { JSONArray() }
+            arr.put(obj); prefs.edit().putString("custom_events", arr.toString()).apply()
+            root.visibility = View.GONE
+            onFinish()
+            Toast.makeText(context, "Событие сохранено!", Toast.LENGTH_SHORT).show()
+        }
 
         fun showStep(s: Int) {
             step = s
             body.removeAllViews()
-            btnNext.text = if (s == 8) "✓ Готово, сохранить" else "Продолжить →"
+            btnNext.text = if (s == 8 || (s == 7 && wTrans == "walk")) "✓ Готово, сохранить" else "Продолжить →"
 
             when (s) {
                 1 -> {
@@ -80,8 +99,9 @@ object WizardHelper {
                     days.forEachIndexed { idx, name ->
                         dRow.addView(Button(context).apply {
                             text = name; textSize = 11f; isAllCaps = false; setTextColor(Color.WHITE)
+                            setPadding(4, 18, 4, 18)
                             background = box(if (wRepeat.contains(idx)) "#8B5CF6" else "#252932")
-                            layoutParams = LinearLayout.LayoutParams(0, 84, 1f).apply { setMargins(2, 0, 2, 0) }
+                            layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(2, 0, 2, 0) }
                             setOnClickListener {
                                 if (wRepeat.contains(idx)) { wRepeat.remove(idx); background = box("#252932") }
                                 else { wRepeat.add(idx); background = box("#8B5CF6") }
@@ -95,23 +115,25 @@ object WizardHelper {
                     listOf("vocal" to "🎤 Вокал", "theater" to "🎭 Театралка", "meeting" to "👯 Встреча").forEach { (k, t) ->
                         body.addView(Button(context).apply {
                             text = t; textSize = 16f; isAllCaps = false; setTextColor(Color.WHITE)
+                            setPadding(16, 24, 16, 24)
                             background = box(if (wType == k) "#8B5CF6" else "#1A1D24")
-                            layoutParams = LinearLayout.LayoutParams(-1, 110).apply { setMargins(0, 0, 0, 14) }
+                            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 0, 0, 14) }
                             setOnClickListener { wType = k; showStep(2) }
                         })
                     }
                 }
                 3 -> { header.text = "Шаг 3/8: Название"; body.addView(etTitle) }
                 4 -> { header.text = "Шаг 4/8: Время занятия"; body.addView(etStart); body.addView(etEnd) }
-                5 -> { header.text = "Шаг 5/8: Адрес или зал"; body.addView(etPlace) }
-                6 -> { header.text = "Шаг 6/8: Сколько минут ехать / идти?"; body.addView(etTravel) }
+                5 -> { header.text = "Шаг 5/8: Точный адрес (для GPS-карты)"; body.addView(etPlace) }
+                6 -> { header.text = "Шаг 6/8: Примерно минут в пути?"; body.addView(etTravel) }
                 7 -> {
                     header.text = "Шаг 7/8: Способ передвижения"
                     listOf("walk" to "🚶 Пешком", "bus" to "🚌 Автобус").forEach { (k, t) ->
                         body.addView(Button(context).apply {
                             text = t; textSize = 16f; isAllCaps = false; setTextColor(Color.WHITE)
+                            setPadding(16, 24, 16, 24)
                             background = box(if (wTrans == k) "#8B5CF6" else "#1A1D24")
-                            layoutParams = LinearLayout.LayoutParams(-1, 110).apply { setMargins(0, 0, 0, 14) }
+                            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 0, 0, 14) }
                             setOnClickListener { wTrans = k; showStep(7) }
                         })
                     }
@@ -124,24 +146,12 @@ object WizardHelper {
         }
 
         btnNext.setOnClickListener {
-            if (step < 8) {
+            if (step == 7 && wTrans == "walk") {
+                saveAndClose()
+            } else if (step < 8) {
                 showStep(step + 1)
             } else {
-                val obj = JSONObject().apply {
-                    put("type", wType); put("title", etTitle.text.toString().ifEmpty { "Событие" })
-                    put("start", etStart.text.toString().ifEmpty { "16:00" })
-                    put("end", etEnd.text.toString().ifEmpty { "17:30" })
-                    put("days", wRepeat.joinToString(",")); put("date", wDate)
-                    put("place", etPlace.text.toString().ifEmpty { "Студия" })
-                    put("travel_min", etTravel.text.toString().ifEmpty { "15" })
-                    put("transport", wTrans); put("bus_to", etBus.text.toString().ifEmpty { "т55" })
-                    put("bus_times", etTimes.text.toString())
-                }
-                val arr = try { JSONArray(prefs.getString("custom_events", "[]")) } catch (_: Exception) { JSONArray() }
-                arr.put(obj); prefs.edit().putString("custom_events", arr.toString()).apply()
-                root.visibility = View.GONE
-                onFinish()
-                Toast.makeText(context, "Событие сохранено!", Toast.LENGTH_SHORT).show()
+                saveAndClose()
             }
         }
 
