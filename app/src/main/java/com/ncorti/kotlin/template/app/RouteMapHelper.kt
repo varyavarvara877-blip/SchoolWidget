@@ -1,6 +1,7 @@
 package com.ncorti.kotlin.template.app
 
 import android.Manifest
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -11,6 +12,8 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.location.Location
 import android.location.LocationManager
+import android.view.View
+import android.widget.RemoteViews
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -18,6 +21,58 @@ import java.net.URL
 import java.net.URLEncoder
 
 object RouteMapHelper {
+    fun renderWidgetViews(
+        context: Context,
+        manager: AppWidgetManager,
+        ids: IntArray,
+        statusLabel: String,
+        currSubj: String,
+        currTime: String,
+        timeLeft: String,
+        rightNow: String,
+        nextSubj: String,
+        nextTime: String,
+        mapBmp: Bitmap?
+    ) {
+        val prefs = context.getSharedPreferences("school_prefs", Context.MODE_PRIVATE)
+        val bgHex = prefs.getString("theme_bg", "3D3226") ?: "3D3226"
+        val txtHex = prefs.getString("theme_txt", "FFFFFF") ?: "FFFFFF"
+        val alpha = prefs.getInt("theme_alpha", 145)
+        val radius = prefs.getInt("theme_radius", 48).toFloat()
+        val glassBmp = buildGlassBitmap(bgHex, alpha, radius)
+        val txtColor = Color.parseColor("#$txtHex")
+
+        for (id in ids) {
+            val v = RemoteViews(context.packageName, R.layout.school_widget)
+            v.setImageViewBitmap(R.id.iv_widget_bg, glassBmp)
+            v.setTextColor(R.id.tv_status_label, txtColor)
+            v.setTextColor(R.id.tv_current_subject, txtColor)
+            v.setTextColor(R.id.tv_current_time, txtColor)
+            v.setTextColor(R.id.tv_time_left, txtColor)
+            v.setTextColor(R.id.tv_right_now, txtColor)
+            v.setTextColor(R.id.tv_next_subject, txtColor)
+            v.setTextColor(R.id.tv_next_time, txtColor)
+
+            v.setTextViewText(R.id.tv_status_label, statusLabel)
+            v.setTextViewText(R.id.tv_current_subject, currSubj)
+            v.setTextViewText(R.id.tv_current_time, currTime)
+            v.setTextViewText(R.id.tv_time_left, timeLeft)
+            v.setTextViewText(R.id.tv_right_now, rightNow)
+            v.setTextViewText(R.id.tv_next_subject, nextSubj)
+            v.setTextViewText(R.id.tv_next_time, nextTime)
+
+            if (mapBmp != null) {
+                v.setViewVisibility(R.id.iv_mini_map, View.VISIBLE)
+                v.setViewVisibility(R.id.tv_next_label, View.GONE)
+                v.setImageViewBitmap(R.id.iv_mini_map, mapBmp)
+            } else {
+                v.setViewVisibility(R.id.iv_mini_map, View.GONE)
+                v.setViewVisibility(R.id.tv_next_label, View.VISIBLE)
+            }
+            manager.updateAppWidget(id, v)
+        }
+    }
+
     fun buildGlassBitmap(bgHex: String, alpha: Int, radius: Float): Bitmap {
         val w = 600
         val h = 300
@@ -62,8 +117,7 @@ object RouteMapHelper {
                     setRequestProperty("User-Agent", "SchoolWidgetApp/1.0")
                     connectTimeout = 5000
                 }
-                val geoRes = conn.inputStream.bufferedReader().readText()
-                val arr = JSONArray(geoRes)
+                val arr = JSONArray(conn.inputStream.bufferedReader().readText())
                 var lat2 = lat1 + 0.008
                 var lon2 = lon1 + 0.008
                 if (arr.length() > 0) {
