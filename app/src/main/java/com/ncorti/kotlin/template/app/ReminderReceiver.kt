@@ -12,21 +12,28 @@ import java.util.Calendar
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val prefs = context.getSharedPreferences("school_prefs", Context.MODE_PRIVATE)
+        val isLesson = intent.getBooleanExtra("is_lesson", false)
+        val status = prefs.getString("school_status", "normal") ?: "normal"
+        if (isLesson && status != "normal") return
+
         val msg = intent.getStringExtra("msg") ?: return
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val chId = "school_reminders"
+        val chId = "school_reminders_v2"
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val ch = NotificationChannel(chId, "Напоминания об уроках", NotificationManager.IMPORTANCE_HIGH)
-            nm.createNotificationChannel(ch)
+            nm.createNotificationChannel(
+                NotificationChannel(chId, "Напоминания", NotificationManager.IMPORTANCE_HIGH)
+            )
         }
 
-        val notif = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             android.app.Notification.Builder(context, chId)
         } else {
             @Suppress("DEPRECATION")
             android.app.Notification.Builder(context)
-        }.setContentTitle("School Widget")
+        }
+        val notif = builder.setContentTitle("School Widget")
             .setContentText(msg)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setAutoCancel(true)
@@ -36,7 +43,14 @@ class ReminderReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        fun schedule2MinBefore(context: Context, title: String, startTime: String, isLesson: Boolean, place: String = "") {
+        fun schedule2MinBefore(
+            context: Context,
+            title: String,
+            startTime: String,
+            dayIndex: Int,
+            isLesson: Boolean,
+            place: String = ""
+        ) {
             val parts = startTime.trim().split(":")
             if (parts.size != 2) return
             val h = parts[0].toIntOrNull() ?: return
@@ -46,7 +60,24 @@ class ReminderReceiver : BroadcastReceiver() {
                 set(Calendar.HOUR_OF_DAY, h)
                 set(Calendar.MINUTE, m)
                 set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
                 add(Calendar.MINUTE, -2)
+
+                if (dayIndex in 0..6) {
+                    val targetCalDay = when (dayIndex) {
+                        0 -> Calendar.MONDAY
+                        1 -> Calendar.TUESDAY
+                        2 -> Calendar.WEDNESDAY
+                        3 -> Calendar.THURSDAY
+                        4 -> Calendar.FRIDAY
+                        5 -> Calendar.SATURDAY
+                        else -> Calendar.SUNDAY
+                    }
+                    set(Calendar.DAY_OF_WEEK, targetCalDay)
+                    if (timeInMillis <= System.currentTimeMillis()) {
+                        add(Calendar.WEEK_OF_YEAR, 1)
+                    }
+                }
             }
             if (cal.timeInMillis <= System.currentTimeMillis()) return
 
@@ -56,10 +87,14 @@ class ReminderReceiver : BroadcastReceiver() {
                 else -> "До начала «$title» осталось 2 минуты"
             }
 
-            val intent = Intent(context, ReminderReceiver::class.java).apply { putExtra("msg", text) }
-            val reqCode = (title + startTime).hashCode()
+            val intent = Intent(context, ReminderReceiver::class.java).apply {
+                putExtra("msg", text)
+                putExtra("is_lesson", isLesson)
+            }
             val pi = PendingIntent.getBroadcast(
-                context, reqCode, intent,
+                context,
+                (title + startTime + dayIndex).hashCode(),
+                intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
